@@ -23,7 +23,7 @@ test('PostgreSQL migrations, row policies, workflow, race protection and resume 
   try {
     await db.connect();
     await db.query(await read('./supabase-fixture.sql'));
-    for (const path of ['migrations/202612150001_placement_schema.sql','migrations/202612150002_placement_operations.sql','migrations/202612170001_registration_recovery.sql','seed.sql']) {
+    for (const path of ['migrations/202612150001_placement_schema.sql','migrations/202612150002_placement_operations.sql','migrations/202612150003_public_registration.sql','migrations/202612150004_registration_details.sql','migrations/202612150005_workspace_reference_deletion.sql','migrations/202612150006_academic_recruitment_catalog.sql','migrations/202612150007_registration_review_workflow.sql','migrations/202612150008_workspace_queries.sql','migrations/202612150009_placement_notification_events.sql','seed.sql']) {
       await db.query(await read('../../supabase/'+path));
     }
     for (const [role,id] of Object.entries(users)) await db.query('insert into auth.users(id,email) values ($1,$2)',[id,role+'@avreniq.example']);
@@ -95,7 +95,8 @@ test('PostgreSQL migrations, row policies, workflow, race protection and resume 
       await as('student',c=>action(c,'Accepted','Offers',offer));
       await assert.rejects(as('student',c=>action(c,'Declined','Offers',offer)),/no longer/);
       assert.equal((await db.query('select status from public.applications where id=$1',[application])).rows[0].status,'Offer Accepted');
-      assert.equal(await as('student',c=>count(c,'public.notifications')),6);
+      assert.equal(await as('student',c=>count(c,'public.notifications')),7);
+      assert.equal((await as('student',c=>c.query("select count(*)::int total from public.notifications where event_key like 'application:%:submitted'"))).rows[0].total,1);
       assert.equal(await as('officer',c=>count(c,'public.audit_logs')),0);
       assert.ok(await as('admin',c=>count(c,'public.audit_logs'))>10);
     });
@@ -109,32 +110,30 @@ test('PostgreSQL migrations, row policies, workflow, race protection and resume 
       assert.equal(await as('unassigned',c=>count(c,'storage.objects')),0);
       assert.equal(await as('outsider',c=>count(c,'storage.objects')),0);
     });
-    await t.test('registration requires confirmed email, correct tenant, verified roster and private evidence', async()=>{
+    await t.test('original registration contract isolates queue and requires a verified routed target', async()=>{
       const applicant='71000000-0000-4000-8000-000000000020', unconfirmed='71000000-0000-4000-8000-000000000021';
       users.applicant=applicant; users.unconfirmed=unconfirmed;
       await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'new@example.test',now()),($2,'pending@example.test',null)",[applicant,unconfirmed]);
+      const department=(await db.query('select id from public.departments where organization_id=$1 limit 1',[org])).rows[0].id;
+      const roster=(await db.query("insert into public.students(organization_id,department_id,name,email,cgpa,graduation_year) values ($1,$2,'New Candidate','new@example.test',8,2027) returning id",[org,department])).rows[0].id;
       const submit=(role,requestedRole='student')=>as(role,c=>c.query("select public.request_registration($1,'New Candidate','College','Enrollment 123') as id",[requestedRole]));
       await assert.rejects(submit('unconfirmed'),{code:'42501'});
       await assert.rejects(submit('applicant','admin'),{code:'22023'});
       const request=(await submit('applicant')).rows[0].id;
-      await assert.rejects(submit('applicant'),{code:'23505'});
+      assert.equal((await submit('applicant')).rows[0].id,request);
       assert.equal(await as('applicant',c=>count(c,'public.registration_requests')),1);
-      assert.equal(await as('officer',c=>count(c,'public.registration_requests')),0);
-      await assert.rejects(as('applicant',c=>c.query('select avreniq_private.route_registration($1,$2)',[request,org])),{code:'42501'});
-      await db.query('select avreniq_private.route_registration($1,$2)',[request,org]);
-      assert.equal(await as('officer',c=>count(c,'public.registration_requests')),1);
-      assert.equal(await as('outsider',c=>count(c,'public.registration_requests')),0);
-      const review=(role,college,record)=>as(role,c=>c.query("select public.review_registration($1,$2,$3,'Case 123')",[request,college,record]));
-      const department=(await db.query('select id from public.departments where organization_id=$1 limit 1',[org])).rows[0].id;
-      const roster=(await db.query("insert into public.students(organization_id,department_id,name,email,cgpa,graduation_year) values ($1,$2,'New Candidate','new@example.test',8,2027) returning id",[org,department])).rows[0].id;
-      await assert.rejects(review('outsider',org,roster),{code:'42501'});
-      await assert.rejects(review('recruiter',org,roster),{code:'42501'});
-      await assert.rejects(review('officer',org,randomUUID()),{code:'42501'});
-      await review('officer',org,roster);
+      assert.equal(await as('admin',c=>count(c,'public.registration_requests')),0);
+      await assert.rejects(as('applicant',c=>c.query('select avreniq_private.route_registration($1,$2,$3)',[request,org,roster])),{code:'42501'});
+      const queue=await as('admin',c=>c.query("select public.registration_admin_queue('', 'pending', 0,null,null,true) as q"));
+      assert.equal(queue.rows[0].q.rows[0].id,request);
+      const decision=(role)=>as(role,c=>c.query("select public.decide_registration($1,'approve','Case 123',$2)",[request,queue.rows[0].q.rows[0].details_updated_at]));
+      await assert.rejects(decision('outsider'),{code:'42501'});
+      await assert.rejects(decision('officer'),{code:'42501'});
+      await assert.rejects(decision('recruiter'),{code:'42501'});
+      await decision('admin');
       assert.equal((await db.query('select role from public.profiles where id=$1',[applicant])).rows[0].role,'student');
       assert.equal((await db.query('select profile_id from public.students where id=$1',[roster])).rows[0].profile_id,applicant);
-      await assert.rejects(as('officer',c=>count(c,'avreniq_private.registration_reviews')),{code:'42501'});
-      await assert.rejects(review('officer',org,roster),{code:'42501'});
+      await assert.rejects(as('admin',c=>count(c,'avreniq_private.registration_reviews')),{code:'42501'});
     });
   } finally {
     await db.end();

@@ -11,7 +11,7 @@ test('medium and large synthetic datasets are complete and idempotent', {skip:!u
   const target=new URL(url); target.pathname='/'+name; const db=new pg.Client({connectionString:target.href});
   try {
     await db.connect();
-    for(const file of ['./supabase-fixture.sql','../../supabase/migrations/202612150001_placement_schema.sql','../../supabase/migrations/202612150002_placement_operations.sql','../../supabase/migrations/202612170001_registration_recovery.sql']) await db.query(await readFile(new URL(file,import.meta.url),'utf8'));
+    for(const file of ['./supabase-fixture.sql','../../supabase/migrations/202612150001_placement_schema.sql','../../supabase/migrations/202612150002_placement_operations.sql','../../supabase/migrations/202612150003_public_registration.sql','../../supabase/migrations/202612150004_registration_details.sql','../../supabase/migrations/202612150005_workspace_reference_deletion.sql','../../supabase/migrations/202612150006_academic_recruitment_catalog.sql','../../supabase/migrations/202612150007_registration_review_workflow.sql','../../supabase/migrations/202612150008_workspace_queries.sql','../../supabase/migrations/202612150009_placement_notification_events.sql']) await db.query(await readFile(new URL(file,import.meta.url),'utf8'));
     for(const size of ['medium','large']){
       const result=await seedScale(db,size);
       await seedScale(db,size);

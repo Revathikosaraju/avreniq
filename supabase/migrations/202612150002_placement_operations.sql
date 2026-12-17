@@ -10,6 +10,7 @@ begin
   values (row_org,auth.uid(),tg_table_name,row_id,tg_op);
   return null;
 end $$;
+
 revoke all on function avreniq_private.record_audit() from public, anon, authenticated;
 
 do $$
@@ -26,7 +27,9 @@ begin
   update public.students set profile_id=null,resume_path=null where profile_id=old.id;
   return old;
 end $$;
+
 revoke all on function avreniq_private.detach_student() from public, anon, authenticated;
+
 create trigger profile_detach before delete on public.profiles
   for each row execute function avreniq_private.detach_student();
 
@@ -211,7 +214,9 @@ begin
   end if;
   return coalesce(output_id,application.id);
 end $$;
+
 revoke all on function public.placement_action(text,text,uuid,jsonb) from public, anon, authenticated;
+
 grant execute on function public.placement_action(text,text,uuid,jsonb) to authenticated;
 
 insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
@@ -224,6 +229,7 @@ language sql stable security definer set search_path='' as $$
     and (select avreniq_private.role())='student'
     and exists (select 1 from public.students where profile_id=(select auth.uid()))
 $$;
+
 create function avreniq_private.can_read_resume(object_path text) returns boolean
 language sql stable security definer set search_path='' as $$
   select avreniq_private.owns_resume(object_path) or exists (
@@ -233,13 +239,17 @@ language sql stable security definer set search_path='' as $$
           or ((select avreniq_private.role())='recruiter' and avreniq_private.employs_student(s.id)))
   )
 $$;
+
 revoke all on function avreniq_private.owns_resume(text),avreniq_private.can_read_resume(text) from public, anon, authenticated;
+
 grant execute on function avreniq_private.owns_resume(text),avreniq_private.can_read_resume(text) to authenticated;
 
 create policy resume_read on storage.objects for select to authenticated
   using (bucket_id='resumes' and avreniq_private.can_read_resume(name));
+
 create policy resume_insert on storage.objects for insert to authenticated
   with check (bucket_id='resumes' and avreniq_private.owns_resume(name));
+
 create policy resume_update on storage.objects for update to authenticated
   using (bucket_id='resumes' and avreniq_private.owns_resume(name))
   with check (bucket_id='resumes' and avreniq_private.owns_resume(name));
@@ -255,7 +265,9 @@ begin
   update public.students s set resume_path=set_resume.resume_path where s.profile_id=auth.uid() returning id into student_id;
   return student_id;
 end $$;
-revoke all on function public.set_resume(text) from public, anon, authenticated;
-grant execute on function public.set_resume(text) to authenticated;
-commit;
 
+revoke all on function public.set_resume(text) from public, anon, authenticated;
+
+grant execute on function public.set_resume(text) to authenticated;
+
+commit;

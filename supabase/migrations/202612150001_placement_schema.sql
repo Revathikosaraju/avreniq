@@ -1,19 +1,24 @@
 begin;
 
 create schema avreniq_private;
+
 revoke all on schema avreniq_private from public;
+
 grant usage on schema avreniq_private to authenticated;
 
 create type public.placement_role as enum ('admin','officer','recruiter','student');
+
 create type public.application_stage as enum (
   'Applied','Under Review','Shortlisted','Interview Scheduled',
   'Selected','Rejected','Offer Accepted','Offer Declined'
 );
+
 create table public.organizations (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 1 and 160),
   created_at timestamptz not null default now()
 );
+
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   organization_id uuid not null references public.organizations(id),
@@ -24,6 +29,7 @@ create table public.profiles (
   created_at timestamptz not null default now(),
   unique (id,organization_id)
 );
+
 create table public.departments (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -31,6 +37,7 @@ create table public.departments (
   code text not null check (length(btrim(code)) between 1 and 32),
   unique (organization_id,code), unique (id,organization_id)
 );
+
 create table public.students (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -48,7 +55,9 @@ create table public.students (
   foreign key (profile_id,organization_id) references public.profiles(id,organization_id) on delete set null (profile_id),
   unique (id,organization_id)
 );
+
 create unique index students_org_email on public.students (organization_id,lower(email));
+
 create table public.companies (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -57,6 +66,7 @@ create table public.companies (
   website text check (length(website) <= 250 and website ~* '^https?://[^[:space:]]+$'),
   unique (organization_id,name), unique (id,organization_id)
 );
+
 create table public.recruiters (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -66,6 +76,7 @@ create table public.recruiters (
   foreign key (company_id,organization_id) references public.companies(id,organization_id),
   unique (id,organization_id)
 );
+
 create table public.jobs (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -79,6 +90,7 @@ create table public.jobs (
   foreign key (company_id,organization_id) references public.companies(id,organization_id),
   unique (id,organization_id)
 );
+
 create table public.eligibility_rules (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -90,6 +102,7 @@ create table public.eligibility_rules (
   foreign key (job_id,organization_id) references public.jobs(id,organization_id) on delete cascade,
   foreign key (department_id,organization_id) references public.departments(id,organization_id)
 );
+
 create table public.applications (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -102,6 +115,7 @@ create table public.applications (
   foreign key (job_id,organization_id) references public.jobs(id,organization_id),
   unique (student_id,job_id), unique (id,organization_id)
 );
+
 create table public.interviews (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -112,6 +126,7 @@ create table public.interviews (
   created_at timestamptz not null default now(),
   foreign key (application_id,organization_id) references public.applications(id,organization_id)
 );
+
 create table public.offers (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -125,6 +140,7 @@ create table public.offers (
   check ((status = 'Pending') = (responded_at is null)),
   foreign key (application_id,organization_id) references public.applications(id,organization_id)
 );
+
 create table public.notifications (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -134,6 +150,7 @@ create table public.notifications (
   read_at timestamptz,
   foreign key (recipient_id,organization_id) references public.profiles(id,organization_id) on delete cascade
 );
+
 create table public.audit_logs (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
@@ -143,32 +160,45 @@ create table public.audit_logs (
   operation text not null check (operation in ('INSERT','UPDATE','DELETE')),
   created_at timestamptz not null default now()
 );
+
 create index profiles_organization on public.profiles(organization_id);
+
 create index students_department on public.students(organization_id,department_id);
+
 create index jobs_company on public.jobs(organization_id,company_id);
+
 create index applications_job on public.applications(job_id,created_at desc);
+
 create index applications_organization on public.applications(organization_id,created_at desc);
+
 create index interviews_organization on public.interviews(organization_id,scheduled_at);
+
 create index offers_organization on public.offers(organization_id,status);
+
 create index notifications_recipient on public.notifications(recipient_id,created_at desc);
+
 create index audit_organization on public.audit_logs(organization_id,created_at desc);
 
 create function avreniq_private.org() returns uuid
 language sql stable security definer set search_path='' as $$
   select organization_id from public.profiles where id=(select auth.uid())
 $$;
+
 create function avreniq_private.role() returns public.placement_role
 language sql stable security definer set search_path='' as $$
   select role from public.profiles where id=(select auth.uid())
 $$;
+
 create function avreniq_private.employer() returns uuid
 language sql stable security definer set search_path='' as $$
   select company_id from public.recruiters where profile_id=(select auth.uid())
 $$;
+
 create function avreniq_private.owns_student(student uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (select 1 from public.students where id=student and profile_id=(select auth.uid()))
 $$;
+
 create function avreniq_private.has_applied(job uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (
@@ -176,10 +206,12 @@ language sql stable security definer set search_path='' as $$
     where a.job_id=job and s.profile_id=(select auth.uid())
   )
 $$;
+
 create function avreniq_private.employs_job(job uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (select 1 from public.jobs where id=job and company_id=(select avreniq_private.employer()))
 $$;
+
 create function avreniq_private.employs_student(student uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (
@@ -187,6 +219,7 @@ language sql stable security definer set search_path='' as $$
     where a.student_id=student and j.company_id=(select avreniq_private.employer())
   )
 $$;
+
 create function avreniq_private.application_visible(application uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (
@@ -210,19 +243,28 @@ begin
     execute format('grant all on public.%I to service_role',entry);
   end loop;
 end $$;
+
 revoke all on all functions in schema avreniq_private from public, anon, authenticated;
+
 grant execute on all functions in schema avreniq_private to authenticated;
+
 create policy organization_read on public.organizations for select to authenticated using (id=(select avreniq_private.org()));
+
 create policy profile_read on public.profiles for select to authenticated using (id=(select auth.uid()));
+
 create policy department_read on public.departments for select to authenticated using (organization_id=(select avreniq_private.org()));
+
 create policy company_read on public.companies for select to authenticated using (organization_id=(select avreniq_private.org()));
+
 create policy recruiter_read on public.recruiters for select to authenticated using (organization_id=(select avreniq_private.org()) and profile_id=(select auth.uid()));
+
 create policy student_read on public.students for select to authenticated using (
   organization_id=(select avreniq_private.org()) and (
     (select avreniq_private.role()) in ('admin','officer') or profile_id=(select auth.uid())
     or ((select avreniq_private.role())='recruiter' and avreniq_private.employs_student(id))
   )
 );
+
 create policy job_read on public.jobs for select to authenticated using (
   organization_id=(select avreniq_private.org()) and (
     (select avreniq_private.role()) in ('admin','officer')
@@ -230,9 +272,11 @@ create policy job_read on public.jobs for select to authenticated using (
     or ((select avreniq_private.role())='student' and (state='Open' or avreniq_private.has_applied(id)))
   )
 );
+
 create policy eligibility_read on public.eligibility_rules for select to authenticated using (
   organization_id=(select avreniq_private.org()) and exists (select 1 from public.jobs j where j.id=job_id)
 );
+
 create policy application_read on public.applications for select to authenticated using (
   organization_id=(select avreniq_private.org()) and (
     (select avreniq_private.role()) in ('admin','officer')
@@ -240,10 +284,13 @@ create policy application_read on public.applications for select to authenticate
     or ((select avreniq_private.role())='recruiter' and avreniq_private.employs_job(job_id))
   )
 );
+
 create policy interview_read on public.interviews for select to authenticated using (avreniq_private.application_visible(application_id));
+
 create policy offer_read on public.offers for select to authenticated using (avreniq_private.application_visible(application_id));
+
 create policy notification_read on public.notifications for select to authenticated using (recipient_id=(select auth.uid()));
+
 create policy audit_read on public.audit_logs for select to authenticated using (organization_id=(select avreniq_private.org()) and (select avreniq_private.role())='admin');
 
 commit;
-

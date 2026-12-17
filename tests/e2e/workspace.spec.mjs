@@ -111,6 +111,8 @@ for (const edition of [{name:'Angular',url:'/',role:'Sample role'},{name:'offlin
     await expect(dialog).toBeHidden();
     await page.getByRole('button',{name:'Cobalt Research',exact:true}).click();
     await detail(page).getByRole('button',{name:'Edit record'}).click();
+    await expect(dialog.getByRole('heading',{name:'Edit company'})).toBeVisible();
+    await expect(dialog.getByLabel('Industry')).toHaveValue('Research');
     await dialog.getByLabel('Industry').fill('Applied Research');
     await dialog.getByRole('button',{name:'Save',exact:true}).click();
     await expect(detail(page)).toContainText('Applied Research');
@@ -226,5 +228,31 @@ test('connected registration request, validation, recovery and isolated demo',as
   await page.getByLabel('Enrollment reference or employer affiliation').fill('EN123');
   await page.getByRole('button',{name:'Submit request'}).click();
   await expect(page.getByRole('status')).toContainText('pending');
-  expect(calls).toEqual(['signup','recover','login',{requested_role:'student',display_name:'New Candidate',organization_name:'Test College',affiliation:'EN123'}]);
+  expect(calls).toEqual(['signup','recover','login',{requested_role:'student',applicant_name:'New Candidate',organization_name:'Test College',affiliation:'EN123'}]);
+});
+
+test('connected college admin uses the original routed registration queue and decision version',async({page})=>{
+  const user='71000000-0000-4000-8000-000000000091';
+  const requests=[{id:'request-1',name:'Applicant',email:'student@example.test',requested_role:'student',affiliation:'EN123',verified_target:'Matched roster student',email_verified:true,details_updated_at:'2026-12-17T00:00:00Z'}];
+  const calls=[];
+  await page.route('**/config.js',route=>route.fulfill({contentType:'text/javascript',body:"window.AVRENIQ_CONFIG = {supabaseUrl:'https://queue-test.supabase.co',supabasePublishableKey:'sb_publishable_test'};"}));
+  await page.route('https://queue-test.supabase.co/**',async route=>{
+    const request=route.request(), url=new URL(request.url()); let body=[];
+    if (url.pathname==='/auth/v1/token') body={access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,token_type:'bearer',user:{id:user,email:'admin@example.test',aud:'authenticated'}};
+    else if (url.pathname==='/rest/v1/rpc/registration_admin_queue') { calls.push({queue:request.postDataJSON()}); body={rows:requests,total:requests.length}; }
+    else if (url.pathname==='/rest/v1/rpc/decide_registration') { calls.push({decision:request.postDataJSON()}); requests.length=0; body=null; }
+    else if (url.pathname==='/rest/v1/profiles') body=[{id:user,role:'admin',name:'Test Admin',organization_id:'org'}];
+    else if (url.pathname==='/rest/v1/organizations') body=[{id:'org',name:'Test College'}];
+    await route.fulfill({json:body});
+  });
+  await page.goto('/');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('TestPass1!');
+  await page.getByRole('button',{name:'Sign in'}).click();
+  await navigation(page).getByRole('button',{name:'Registration requests'}).click();
+  await expect(page.getByText('Matched roster student',{exact:false})).toBeVisible();
+  await page.getByLabel('Verification reference or reason').fill('Case 123');
+  await page.getByRole('button',{name:'Approve',exact:true}).click();
+  await expect(page.getByText('No pending requests.')).toBeVisible();
+  expect(calls.find(c=>c.decision)?.decision).toEqual({request:'request-1',decision:'approve',reference_text:'Case 123',expected_version:'2026-12-17T00:00:00Z'});
 });

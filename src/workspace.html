@@ -20,7 +20,7 @@
             }
           </div>
         }
-        @if (usingBackend() && core.staff(role())) {
+        @if (usingBackend() && role() === 'admin') {
           <button class="nav-item" type="button" [attr.aria-current]="page() === 'Registration requests' ? 'page' : null" (click)="navigate('Registration requests')"><span class="nav-icon" aria-hidden="true">♙</span>Registration requests</button>
         }
       </nav>
@@ -120,14 +120,13 @@
                 <h3>{{ request['name'] }} · {{ request['requested_role'] }}</h3>
                 <p>{{ request['email'] }} · {{ request['affiliation'] }}</p>
                 <form (submit)="reviewRequest($event, request)">
-                  <label class="field">Verified {{ request['requested_role'] === 'student' ? 'student' : 'company' }}
-                    <select name="record"><option value="">Select verified record</option>@for (record of demoRecords(request); track record.id) { <option [value]="record.id">{{ record['name'] }}</option> }</select>
-                  </label>
-                  <label class="field">Verification case reference<input name="reference" required maxlength="500"></label>
-                  <div class="form-actions"><button class="button primary" type="submit" value="approve" [disabled]="busy()">Approve</button><button class="button" type="submit" value="decline" [disabled]="busy()">Decline</button></div>
+                  <p>Routed verified target: {{ request['verified_target'] || 'Unavailable' }} · {{ request['email_verified'] ? 'Email verified' : 'Email unverified' }}</p>
+                  <label class="field">Verification reference or reason<input name="reference" required maxlength="250"></label>
+                  <div class="form-actions"><button class="button primary" type="submit" value="approve" [disabled]="busy() || !request['email_verified']">Approve</button><button class="button" type="submit" value="reject" [disabled]="busy()">Decline</button><button class="button" type="submit" value="correction" [disabled]="busy()">Request correction</button></div>
                 </form>
               </div>
             } @empty { <p class="muted">No pending requests.</p> }
+            <div class="form-actions"><button class="button" (click)="loadRegistrations(registrationQueueOffset()-25)" [disabled]="busy() || registrationQueueOffset()===0">Previous</button><span>{{ registrationQueueTotal() }} pending</span><button class="button" (click)="loadRegistrations(registrationQueueOffset()+25)" [disabled]="busy() || registrationQueueOffset()+25>=registrationQueueTotal()">Next</button></div>
           </section>
         } @else if (page() === 'Placement Reports') {
           <section class="panel" aria-labelledby="outcomes-title">
@@ -218,11 +217,11 @@
       </main>
     </div>
   </div>
-  <dialog #editor class="dialog" aria-labelledby="editor-title" (close)="dialogOpen.set(false); error.set('')">
+  <dialog #editor class="dialog" aria-labelledby="editor-title" (close)="onEditorClosed()">
     <div class="panel form-panel"><h2 id="editor-title">{{ dialogTitle() }}</h2>
       @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
       <form (submit)="submit($event)">
-        <ng-container [ngTemplateOutlet]="fieldGrid" [ngTemplateOutletContext]="{fields:dialogFields(), row:dialogRow()}"></ng-container>
+        @for (generation of [dialogGeneration()]; track generation) { <ng-container [ngTemplateOutlet]="fieldGrid" [ngTemplateOutletContext]="{fields:dialogFields(), row:dialogRow()}"></ng-container> }
         <div class="form-actions"><button type="submit" class="button primary" [disabled]="busy()">Save</button><button type="button" class="button" (click)="editor.close()">Cancel</button></div>
       </form>
     </div>
@@ -236,13 +235,22 @@
       @if (authNotice()) { <p class="message" role="status">{{ authNotice() }}</p> }
       @if (authMode() === 'request') {
         @if (registration(); as request) {
-          <p class="message" role="status">Request status: {{ request['status'] }}</p>
+          <p class="message" role="status">Request status: {{ request['correction_requested'] ? 'Correction requested' : request['status'] }}</p>@if (request['applicant_feedback']) { <p>{{ request['applicant_feedback'] }}</p> }
+        }
+        @if (registration()?.['status'] === 'pending') {
+          <form (submit)="updateRequest($event)">
+            <label class="field">Full name<input name="name" [value]="registration()?.['name'] || ''" required maxlength="160"></label>
+            <label class="field">Enrollment reference or employer affiliation<input name="affiliation" [value]="registration()?.['affiliation'] || ''" required maxlength="250"></label>
+            @if (registration()?.['requested_role'] === 'recruiter') { <label class="field">Recruiter designation<input name="designation" [value]="registration()?.['recruiter_designation'] || ''" maxlength="160"></label> }
+            <button class="button" [disabled]="busy()">Update pending request</button>
+          </form>
         }
         @if (!registration() || registration()?.['status'] === 'declined') {
           <form (submit)="requestAccess($event)">
             <label class="field">Full name<input name="name" autocomplete="name" required maxlength="160"></label>
-            <label class="field">Role<select name="role" required><option value="student">Student</option><option value="recruiter">Recruiter</option></select></label>
+            <label class="field">Role<select name="role" required (change)="registrationRole.set($any($event.target).value)"><option value="student">Student</option><option value="recruiter">Recruiter</option></select></label>
             <label class="field">College name<input name="organization" required maxlength="160"></label>
+            @if (registrationRole() === "recruiter") { <label class="field">Recruiter designation<input name="designation" maxlength="160"></label> }
             <label class="field">Enrollment reference or employer affiliation<input name="affiliation" required maxlength="250"></label>
             <p>Access requires independent verification and approval.</p>
             <button class="button primary" type="submit" [disabled]="busy()">Submit request</button>

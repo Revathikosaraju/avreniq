@@ -65,7 +65,9 @@ The configuration script writes `public/config.js`, which is copied into the Ang
 
 ### Hosted deployment
 
-1. Use a new isolated staging project, or verify the existing project migration history with `supabase migration list --linked` and `supabase db push --dry-run`. The uploaded baseline was missing later migrations from a separate README. Do not apply this reconstruction to a database with overlapping registration objects until a DBA has reconciled the migration history. Apply only reviewed migrations; never include synthetic seeds in production.
+Read the [deployment and live security review](docs/DEPLOYMENT.md) before connecting Netlify.
+
+1. Use a new isolated staging project, or verify the existing project migration history with `supabase migration list --linked` and `supabase db push --dry-run`. All nine original migration versions (202612150001–202612150009) were recovered from the existing hosted migration history. No reconstructed migration is active. The existing hosted project already has these nine versions; do not reset or reapply them. Use a dry run to confirm no pending migrations; never include synthetic seeds in production.
 2. In Supabase, configure the deployed site URL and exact allowed redirects. Configure confirmed email, an SMTP sender, password rules (minimum 8, lowercase, uppercase, digit, symbol), and email rate limits. Keep public signup disabled until the migration and staging email tests are complete. An administrator creates confirmed Auth users and assigns trusted profile roles. Insert an `organizations` record, assign its ID in `profiles.organization_id`, and use each Auth user ID as its profile ID. For students, link their existing `students.profile_id` after verifying the enrollment record. For recruiters, insert a `recruiters` row using the member's organization, profile and assigned company. These writes use the trusted SQL editor or a server-side admin process.
 3. Import the source project into Netlify and define `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build variables. `netlify.toml` builds Angular and publishes `dist/avreniq/browser`. Update its content-security policy if the Supabase API uses a custom hostname.
 4. Sign in as one user per role in a staging organization. Confirm each role's record visibility, then run a complete application-to-offer workflow and check resume upload and download. Apply synthetic seed data only to an isolated demo database.
@@ -80,11 +82,11 @@ An administrator with access to the SQL editor independently identifies the coll
 
 ```sql
 select avreniq_private.route_registration(
-  'REQUEST_UUID'::uuid, 'VERIFIED_COLLEGE_UUID'::uuid
+  'REQUEST_UUID'::uuid, 'VERIFIED_COLLEGE_UUID'::uuid, 'VERIFIED_STUDENT_OR_COMPANY_UUID'::uuid
 );
 ```
 
-The college's admin or placement officer sees routed pending requests in **Registration requests**. Verify the student enrollment or employer authority independently; select the matching unlinked student record (verified signup email must match) or company, and enter an internal verification case reference. Approve or decline explicitly. The database rejects cross-college access, duplicate requests, role escalation, and mismatched student emails; verification evidence is private. Never store documents or personal secrets in the case reference.
+The college's admin sees routed pending requests in **Registration requests**. Verify the student enrollment or employer authority independently; review the pre-routed matching student or company shown in the queue, and enter an internal verification case reference. Unique email-matched student enrollment records can be routed automatically; recruiter routing requires a database owner. Approve or decline explicitly. The database rejects cross-college access, duplicate requests, role escalation, and mismatched student emails; verification evidence is private. Never store documents or personal secrets in the case reference.
 
 Use the Supabase confirmation and recovery templates with allowlisted callback URLs. In a staging project, test email delivery, confirmation, signup, request routing, approvals, and password reset via the recovery email. The local PostgreSQL fixture and mocked browser tests do not prove actual email delivery or hosted Auth configuration.
 

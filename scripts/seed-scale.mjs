@@ -9,7 +9,7 @@ export async function seedScale(client, size) {
   const {rows:[org]}=await client.query("select md5($1)::uuid id",[key]);
   await client.query('begin');
   try {
-    await client.query("insert into public.organizations(id,name) values($1,$2) on conflict(id) do nothing",[org.id,'Synthetic '+size+' college']);
+    await client.query("insert into public.organizations(id,name,synthetic_dataset) values($1,$2,$3) on conflict(id) do nothing",[org.id,'Synthetic '+size+' college','avreniq-'+size+'-v1']);
     await client.query("insert into public.departments(id,organization_id,name,code) select md5($1||'dep'||i)::uuid,$2,'Department '||i,'D'||i from generate_series(1,10) i on conflict(id) do nothing",[key,org.id]);
     await client.query("insert into public.companies(id,organization_id,name,industry) select md5($1||'company'||i)::uuid,$2,'Synthetic employer '||i,'Technology' from generate_series(1,$3::int) i on conflict(id) do nothing",[key,org.id,companies]);
     await client.query("insert into public.students(id,organization_id,department_id,name,email,cgpa,graduation_year,skills) select md5($1||'student'||i)::uuid,$2,md5($1||'dep'||(1+i%10))::uuid,'Synthetic student '||i,$1||i||'@example.test',6+(i%40)/10.0,extract(year from now())::int+1,'HTML, SQL' from generate_series(1,$3::int) i on conflict(id) do nothing",[key,org.id,students]);

@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
+import { Component, ChangeDetectorRef, inject, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { bootstrapApplication } from '@angular/platform-browser';
 import type { SupabaseClient, Subscription } from '@supabase/supabase-js';
@@ -29,6 +29,7 @@ const emptyData = (): Data => Object.fromEntries(tableNames.map(table => [table,
   templateUrl:'./workspace.html'
 })
 class Workspace implements OnInit, OnDestroy {
+  private readonly cdr=inject(ChangeDetectorRef);
   @ViewChild('editor') editor?: ElementRef<HTMLDialogElement>;
   readonly core = core;
   readonly modules: Menu[] = core.modules;
@@ -41,7 +42,10 @@ class Workspace implements OnInit, OnDestroy {
   readonly authMode = signal<'login'|'signup'|'forgot'|'recovery'|'request'>('login');
   readonly authNotice = signal('');
   readonly registration = signal<Row|null>(null);
+  readonly registrationRole=signal('student');
   readonly registrationQueue = signal<Row[]>([]);
+  readonly registrationQueueOffset = signal(0);
+  readonly registrationQueueTotal = signal(0);
   readonly userId = signal<string|undefined>(undefined);
   readonly misconfigured = Boolean(settings.supabaseUrl) !== Boolean(settings.supabasePublishableKey);
   readonly data = signal<Data>(this.connected || this.misconfigured ? emptyData() : core.load(demoKey));
@@ -65,6 +69,7 @@ class Workspace implements OnInit, OnDestroy {
   readonly dialogOpen = signal(false);
   readonly dialogFields = signal<Field[]>([]);
   readonly dialogRow = signal<Row | null>(null);
+  readonly dialogGeneration = signal(0);
   readonly columns = computed<TableColumn[]>(() => core.columns[this.page()] ?? []);
   readonly records = computed<Row[]>(() => core.filtered(this.view(),this.page(),this.query(),this.stage()));
   readonly start = computed(() => Math.min(this.offset(),Math.max(0,Math.floor((this.records().length-1)/this.pageSize)*this.pageSize)));
@@ -131,7 +136,7 @@ class Workspace implements OnInit, OnDestroy {
       const profileResponse=await client.from('profiles').select('*').eq('id',userId).maybeSingle();
       if (profileResponse.error) throw profileResponse.error;
       if (!profileResponse.data) {
-        const request=await client.from('registration_requests').select('*').eq('applicant_id',userId).order('created_at',{ascending:false}).limit(1).maybeSingle();
+        const request=await client.from('registration_requests').select('*').eq('user_id',userId).order('created_at',{ascending:false}).limit(1).maybeSingle();
         if (token!==this.refreshToken) return;
         if (request.error) throw request.error;
         this.registration.set(request.data); this.authMode.set('request'); this.loginError.set(''); this.authNotice.set('');
@@ -216,39 +221,51 @@ class Workspace implements OnInit, OnDestroy {
     const f=new FormData(event.currentTarget as HTMLFormElement);
     this.busy.set(true); this.loginError.set('');
     try {
-      await this.rpc('request_registration',{requested_role:String(f.get('role')),display_name:String(f.get('name')),organization_name:String(f.get('organization')),affiliation:String(f.get('affiliation'))});
+      const role=String(f.get('role'));
+      const designation=String(f.get('designation')??'').trim();
+      const args={requested_role:role,applicant_name:String(f.get('name')),organization_name:String(f.get('organization')),affiliation:String(f.get('affiliation'))};
+      await this.rpc('request_registration',role==='recruiter' ? {...args,recruiter_designation:designation||null} : args);
       await this.refresh(this.userId());
     } catch (error) { this.loginError.set(this.errorText(error)); }
     finally { this.busy.set(false); }
   }
+  async updateRequest(event:SubmitEvent) {
+    event.preventDefault();
+    const request=this.registration();
+    if (!this.client || !request || this.busy()) return;
+    const form=new FormData(event.currentTarget as HTMLFormElement);
+    this.busy.set(true); this.loginError.set('');
+    try {
+      await this.rpc('update_pending_registration',{request:request.id,applicant_name:String(form.get('name')),affiliation_text:String(form.get('affiliation')),designation:String(form.get('designation')??'').trim()||null});
+      await this.refresh(this.userId());
+    } catch(error) { this.loginError.set(this.errorText(error)); }
+    finally { this.busy.set(false); }
+  }
   checkRegistration() { void this.refresh(this.userId()); }
-  async loadRegistrations() {
-    if (!this.client || !this.usingBackend() || !core.staff(this.role())) return;
+  async loadRegistrations(offset=0) {
+    if (!this.client || !this.usingBackend() || this.role()!=='admin') return;
     this.busy.set(true); this.error.set('');
     try {
-      const response=await this.client.from('registration_requests').select('*').eq('status','pending').order('created_at').limit(100);
-      if (response.error) throw response.error;
-      this.registrationQueue.set(response.data);
+      const response=await this.rpc('registration_admin_queue',{search_text:'',state_filter:'pending',page_offset:offset,submitted_from:null,submitted_to:null,oldest_first:true});
+      this.registrationQueue.set(response?.rows??[]); this.registrationQueueOffset.set(offset); this.registrationQueueTotal.set(response?.total??0);
     } catch(error) { this.error.set(this.errorText(error)); }
     finally { this.busy.set(false); }
   }
   async reviewRequest(event:SubmitEvent, request:Row) {
     event.preventDefault();
-    if (!this.client || !this.usingBackend() || !core.staff(this.role()) || this.busy()) return;
+    if (!this.client || !this.usingBackend() || this.role()!=='admin' || this.busy()) return;
     const form=new FormData(event.currentTarget as HTMLFormElement);
-    const approve=(event.submitter as HTMLButtonElement)?.value==='approve';
-    const reference=String(form.get('reference')??'').trim(), record=String(form.get('record')??'');
-    if (!reference || (approve && !record)) { this.error.set('Select the verified record and provide a verification reference.'); return; }
+    const decision=(event.submitter as HTMLButtonElement)?.value;
+    const reference=String(form.get('reference')??'').trim();
+    if (!reference || !['approve','reject','correction'].includes(decision)) { this.error.set('Provide a verification reference or a reason for the chosen decision.'); return; }
+    if (decision==='approve' && !request['email_verified']) { this.error.set('The applicant email must be verified.'); return; }
     this.busy.set(true);
     try {
-      await this.rpc('review_registration',{request_id:request.id,verified_college_id:approve?this.profile()?.['organization_id']:null,verified_record_id:approve?record:null,verification_reference:reference});
+      await this.rpc('decide_registration',{request:request.id,decision,reference_text:reference,expected_version:request['details_updated_at']});
       await this.refresh(this.profile()?.id); await this.loadRegistrations();
-      this.message.set(approve?'Access approved.':'Request declined.');
+      this.message.set(decision==='approve'?'Access approved.':decision==='correction'?'Correction requested.':'Request declined.');
     } catch(error) { this.error.set(this.errorText(error)); }
     finally { this.busy.set(false); }
-  }
-  demoRecords(request:Row) {
-    return request['requested_role']==='student' ? this.view()['students'].filter(row=>!row['profile_id'] && String(row['email']).toLowerCase()===String(request['email']).toLowerCase()) : this.view()['companies'];
   }
   enterDemo(role:Role) {
     if (this.misconfigured || this.busy()) return;
@@ -323,13 +340,17 @@ class Workspace implements OnInit, OnDestroy {
   edit(mode:string,row:Row | null = null) {
     const module = mode==='schedule' ? 'Interviews' : mode==='offer' ? 'Offers' : this.page();
     const rule = module==='Jobs' && row ? this.view()['eligibility_rules'].find(item=>item['job_id']===row.id) : null;
+    this.dialogGeneration.update(value=>value+1);
     this.dialogMode.set(mode);
     this.dialogFields.set(core.fields[module]);
     this.dialogRow.set(row ? {...row,...rule,id:row.id} : null);
     this.error.set('');
-    this.editor?.nativeElement.showModal();
     this.dialogOpen.set(true);
+    // Render form values before making the native modal interactive.
+    this.cdr.detectChanges();
+    this.editor?.nativeElement.showModal();
   }
+  onEditorClosed() { if (!this.editor?.nativeElement.open) { this.dialogOpen.set(false); this.error.set(''); } }
   dialogTitle() {
     const mode=this.dialogMode();
     return mode==='schedule' ? 'Schedule interview' : mode==='offer' ? 'Issue offer' : mode==='edit' ? 'Edit '+this.singular() : 'Add '+this.singular();

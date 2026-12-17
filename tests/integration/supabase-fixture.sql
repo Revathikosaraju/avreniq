@@ -6,7 +6,7 @@ do $$ begin
 end $$;
 create schema auth;
 create schema storage;
-create table auth.users (id uuid primary key,email text unique,email_confirmed_at timestamptz default now());
+create table auth.users (id uuid primary key,email text unique,email_confirmed_at timestamptz default now(),confirmation_sent_at timestamptz default now(),raw_user_meta_data jsonb default '{}'::jsonb);
 create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth,storage to authenticated;
