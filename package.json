@@ -1,0 +1,36 @@
+{
+  "name": "avreniq",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build",
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:integration": "node --test tests/integration/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:a11y": "playwright test --grep accessibility",
+    "test:performance": "playwright test --grep performance",
+    "test:scale": "node --test tests/integration/scale.mjs",
+    "qa:full": "node scripts/qa-full.mjs"
+  },
+  "dependencies": {
+    "@angular/common": "21.2.27",
+    "@angular/compiler": "21.2.27",
+    "@angular/core": "21.2.27",
+    "@angular/forms": "21.2.27",
+    "@angular/platform-browser": "21.2.27",
+    "@supabase/supabase-js": "2.120.0",
+    "rxjs": "7.8.2",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "21.2.31",
+    "@angular/cli": "21.2.31",
+    "@angular/compiler-cli": "21.2.27",
+    "@playwright/test": "1.65.2",
+    "axe-core": "4.14.0",
+    "pg": "8.23.1",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,296 @@
+@if (profile(); as user) {
+  <a class="button skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar" id="workspace-navigation" [class.open]="menuOpen()">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Avreniq</div>
+      <div class="campus">
+        <span class="avatar" aria-hidden="true">{{ core.initials(organization()) }}</span>
+        <div><strong>{{ organization() }}</strong><small>Placement workspace</small></div>
+      </div>
+      <nav aria-label="Main navigation">
+        @for (group of groups; track group) {
+          <div class="nav-group">
+            <p class="nav-heading">{{ group }}</p>
+            @for (item of modules; track item[0]) {
+              @if (item[2] === group && core.visible(item[0], role())) {
+                <button type="button" class="nav-item" [attr.aria-current]="page() === item[0] ? 'page' : null" (click)="navigate(item[0])">
+                  <span class="nav-icon" [class.bell-icon]="item[0] === 'Notifications'" aria-hidden="true">{{ item[0] === 'Notifications' ? '' : item[1] }}</span>{{ item[0] }}
+                </button>
+              }
+            }
+          </div>
+        }
+        @if (usingBackend() && core.staff(role())) {
+          <button class="nav-item" type="button" [attr.aria-current]="page() === 'Registration requests' ? 'page' : null" (click)="navigate('Registration requests')"><span class="nav-icon" aria-hidden="true">♙</span>Registration requests</button>
+        }
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-profile">
+          <span class="avatar round" aria-hidden="true">{{ core.initials(user['name']) }}</span>
+          <div class="profile-text"><strong>{{ user['name'] }}</strong><small>{{ core.roles[role()] }}</small></div>
+        </div>
+        @if (demoMode()) {
+          <label class="role-switch">Sample role
+            <select aria-label="Sample role" (change)="switchRole($event)">
+              @for (option of roles; track option[0]) { <option [value]="option[0]" [selected]="option[0] === role()">{{ option[1] }}</option> }
+            </select>
+          </label>
+          <button class="button" type="button" (click)="resetDemo()">Reset demo data</button>
+          @if (connected) { <button class="button" type="button" (click)="exitDemo()">Exit demo</button> }
+        } @else {
+          <button type="button" class="button" (click)="logout()">Sign out</button>
+        }
+      </div>
+    </aside>
+    <div class="main-column">
+      <header class="topbar">
+        <div class="crumb"><button type="button" class="icon-button mobile-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">☰</button><span>Workspace</span><span aria-hidden="true">›</span><strong>{{ page() }}</strong></div>
+        <div class="top-actions">
+          <button type="button" class="icon-button" aria-label="Open notifications" (click)="navigate('Notifications')"><span class="bell-icon" aria-hidden="true"></span>@if (unread()) { <span class="notification-dot" aria-hidden="true"></span> }</button>
+          <button type="button" class="icon-button avatar round" aria-label="Open profile" (click)="navigate('Profile')">{{ core.initials(user['name']) }}</button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div class="page-heading">
+          <div><h1>{{ page() }}</h1><p>{{ page() === "Registration requests" ? "Review verified access requests for your college." : core.subtitles[page()] }}</p>@if (demoMode() && connected) { <small class="muted">Demo mode · synthetic records only</small> }</div>
+          @if (page() === 'Placement Reports') {
+            <button type="button" class="button primary" (click)="core.downloadReport(view())">↓ Download CSV</button>
+          } @else if (page() === 'Dashboard' && core.staff(role())) {
+            <button type="button" class="button" (click)="navigate('Placement Reports')">◩ View reports</button>
+          } @else if (core.editable(page(), role())) {
+            <button type="button" class="button primary" (click)="edit('new')">＋ Add {{ singular() }}</button>
+          }
+        </div>
+        <div role="status" aria-live="polite">@if (message()) { <p class="message">{{ message() }}</p> }</div>
+        @if (error() && !dialogOpen()) { <p class="message error" role="alert">{{ error() }}</p> }
+        @if (page() === 'Dashboard') {
+          <section class="hero" aria-label="Placement overview">
+            <div><h2>Where potential meets opportunity.</h2><p>{{ summary().pending.length }} upcoming {{ summary().pending.length === 1 ? 'interview' : 'interviews' }} in your workspace.</p>
+              <button type="button" class="button" (click)="navigate(role() === 'student' ? 'Jobs' : 'Applications')">{{ role() === 'student' ? 'Explore jobs' : 'Open applications' }} <span aria-hidden="true">→</span></button>
+            </div>
+            <div class="hero-mark" aria-hidden="true"><i class="hero-track"></i><i class="hero-track"></i><i class="hero-track"></i><i class="hero-capsule"></i><i class="hero-capsule"></i><i class="hero-capsule"></i></div>
+          </section>
+          <section class="metric-grid" aria-label="Placement totals">
+            @for (metric of metrics(); track metric[0]) {
+              <div class="metric"><span class="metric-icon" [class]="metric[3]" aria-hidden="true">{{ metric[2] }}</span><div><p>{{ metric[0] }}</p><strong>{{ metric[1] }}</strong><small>{{ metric[4] }}</small></div></div>
+            }
+          </section>
+          <div class="analytics">
+            <section class="panel" aria-labelledby="trend-title">
+              <div class="panel-header"><div><h2 id="trend-title">Application activity</h2><p>Last 6 months</p></div></div>
+              <div class="chart-content">
+                <div class="chart-legend" aria-hidden="true"><span><i class="legend-dot"></i>Applications</span><span><i class="legend-dot light"></i>Shortlisted or further</span></div>
+                <div class="chart-body chart-foot" aria-hidden="true">
+                  <div class="y-labels">@for (mark of [4,3,2,1,0]; track mark) { <span>{{ summary().chartMax * mark / 4 }}</span> }</div>
+                  <div class="chart-grid">
+                    @for (month of summary().trend; track month.month) {
+                      <div class="chart-month" [title]="month.month + ': ' + month.applications + ' applications, ' + month.advanced + ' shortlisted or further'"><span class="chart-bar" [style.height.%]="month.applications / summary().chartMax * 100"></span><span class="chart-bar light" [style.height.%]="month.advanced / summary().chartMax * 100"></span><span class="chart-label">{{ month.month }}</span></div>
+                    }
+                  </div>
+                </div>
+                <ul class="sr-only">@for (month of summary().trend; track month.month) { <li>{{ month.month }}: {{ month.applications }} applications, {{ month.advanced }} shortlisted or further.</li> }</ul>
+              </div>
+            </section>
+            <section class="panel" aria-labelledby="pipeline-title">
+              <div class="panel-header"><div><h2 id="pipeline-title">Hiring pipeline</h2><p>Current application stages</p></div></div>
+              <div class="pipeline">
+                @for (line of summary().pipeline; track line[0]) {
+                  <div class="pipeline-row"><div class="pipeline-title"><span>{{ line[0] }}</span><strong>{{ line[1] }}</strong></div><div class="track" aria-hidden="true"><span [class]="line[2]" [style.width.%]="metricWidth(line[1])"></span></div></div>
+                }
+              </div>
+            </section>
+          </div>
+          <section class="panel" aria-labelledby="recent-title">
+            <div class="panel-header"><div><h2 id="recent-title">Recent applications</h2><p>Latest submissions to visible jobs</p></div><button type="button" class="button" (click)="navigate('Applications')">View all <span aria-hidden="true">→</span></button></div>
+            @if (summary().recent.length) {
+              <div class="table-wrap"><table>
+                <thead><tr><th scope="col">Candidate</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Applied</th><th scope="col">Stage</th></tr></thead>
+                <tbody>@for (row of summary().recent; track row.id) {
+                  <tr><td><div class="cell-main"><span class="avatar round" aria-hidden="true">{{ core.initials(value(row,'student')) }}</span><button type="button" class="cell-button" (click)="navigate('Applications',row.id)">{{ value(row,'student') }}</button></div></td><td>{{ value(row,'job') }}</td><td>{{ value(row,'company') }}</td><td>{{ value(row,'created_at') }}</td><td><span class="badge" [class]="core.statusClass(row.status)">{{ row.status }}</span></td></tr>
+                }</tbody>
+              </table></div>
+            } @else { <p class="empty">No applications yet.</p> }
+          </section>
+        } @else if (page() === 'Registration requests') {
+          <section class="panel form-panel">
+            <h2>Pending access requests</h2><p class="muted">Only requests routed by the platform administrator appear here. Verify the enrollment or employer using a trusted source before approving.</p>
+            <button class="button" type="button" (click)="loadRegistrations()" [disabled]="busy()">Refresh requests</button>
+            @for (request of registrationQueue(); track request.id) {
+              <div class="detail-section">
+                <h3>{{ request['name'] }} · {{ request['requested_role'] }}</h3>
+                <p>{{ request['email'] }} · {{ request['affiliation'] }}</p>
+                <form (submit)="reviewRequest($event, request)">
+                  <label class="field">Verified {{ request['requested_role'] === 'student' ? 'student' : 'company' }}
+                    <select name="record"><option value="">Select verified record</option>@for (record of demoRecords(request); track record.id) { <option [value]="record.id">{{ record['name'] }}</option> }</select>
+                  </label>
+                  <label class="field">Verification case reference<input name="reference" required maxlength="500"></label>
+                  <div class="form-actions"><button class="button primary" type="submit" value="approve" [disabled]="busy()">Approve</button><button class="button" type="submit" value="decline" [disabled]="busy()">Decline</button></div>
+                </form>
+              </div>
+            } @empty { <p class="muted">No pending requests.</p> }
+          </section>
+        } @else if (page() === 'Placement Reports') {
+          <section class="panel" aria-labelledby="outcomes-title">
+            <div class="panel-header"><div><h2 id="outcomes-title">Department outcomes</h2><p>Students are counted as placed after accepting an offer.</p></div></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th scope="col">Department</th><th scope="col">Students</th><th scope="col">Placed</th><th scope="col">Placement rate</th></tr></thead>
+              <tbody>@for (row of report(); track row.name) {
+                <tr><th scope="row">{{ row.name }}</th><td>{{ row.total }}</td><td>{{ row.placed }}</td><td>{{ row.rate }}%</td></tr>
+              } @empty { <tr><td colspan="4">No departments to report.</td></tr> }</tbody>
+            </table></div>
+          </section>
+        } @else if (page() === 'Profile' || page() === 'Settings') {
+          <section class="panel form-panel">
+            <h2>{{ page() === 'Profile' ? 'Account details' : 'Preferences' }}</h2>
+            <form (submit)="submit($event,true)">
+              <ng-container [ngTemplateOutlet]="fieldGrid" [ngTemplateOutletContext]="{fields:core.fields[page()], row:accountRow()}"></ng-container>
+              @if (page() === 'Settings') { <p class="muted">This preference is saved on your account.</p> }
+              <div class="form-actions"><button type="submit" class="button primary" [disabled]="busy()">Save changes</button></div>
+            </form>
+            @if (page() === 'Profile' && role() === 'student' && usingBackend()) {
+              <div class="resume">
+                <label class="field">Upload resume (PDF, up to 5 MB)<input type="file" accept="application/pdf" [disabled]="busy()" (change)="uploadResume($event)"></label>
+                @if (accountRow()['resume_path']) { <button type="button" class="button" (click)="openResume(accountRow())">Open resume</button> }
+              </div>
+            }
+          </section>
+        } @else {
+          <div [class.split]="!!selectedRow() || page() === 'Applications'">
+            <section class="panel" [attr.aria-label]="page() + ' records'">
+              <div class="toolbar">
+                <input type="search" [attr.aria-label]="'Search ' + page().toLowerCase()" [placeholder]="'Search ' + page().toLowerCase() + '…'" [value]="query()" (input)="setFilter('query',$event)">
+                @if (page() === 'Applications') {
+                  <select aria-label="Filter by stage" [value]="stage()" (change)="setFilter('stage',$event)"><option value="">All stages</option>
+                    @for (status of stages; track status) { <option [value]="status">{{ status }}</option> }
+                  </select>
+                }
+                <small>{{ records().length }} {{ records().length === 1 ? 'record' : 'records' }}</small>
+              </div>
+              @if (records().length) {
+                <div class="table-wrap"><table>
+                  <thead><tr>@for (column of columns(); track column[1]) { <th scope="col">{{ column[0] }}</th> }</tr></thead>
+                  <tbody>@for (row of pageRows(); track row.id) {
+                    <tr [class.active]="selectedRow()?.id === row.id">
+                      @for (column of columns(); track column[1]; let first=$first) {
+                        <td>@if (first) {
+                          <button type="button" class="cell-button" [attr.aria-pressed]="selectedRow()?.id === row.id" (click)="select(row)">{{ value(row,column[1]) }}</button>
+                        } @else if (['status','state','read_status'].includes(column[1])) {
+                          <span class="badge" [class]="core.statusClass(value(row,column[1]))">{{ value(row,column[1]) }}</span>
+                        } @else { {{ value(row,column[1]) }} }</td>
+                      }
+                    </tr>
+                  }</tbody>
+                </table></div>
+                @if (records().length > pageSize) {
+                  <div class="pagination"><small>{{ start()+1 }}–{{ start()+pageRows().length }} of {{ records().length }}</small>
+                    <button type="button" class="button" [disabled]="start() === 0" (click)="movePage(-1)">Previous</button>
+                    <button type="button" class="button" [disabled]="start()+pageSize >= records().length" (click)="movePage(1)">Next</button>
+                  </div>
+                }
+              } @else { <p class="empty">{{ query() || stage() ? 'No records match this search.' : 'No records to display.' }}</p> }
+            </section>
+            @if (selectedRow(); as row) {
+              <section class="panel detail" id="record-detail" aria-label="Record details">
+                <div class="detail-title"><span class="avatar large" aria-hidden="true">{{ core.initials(value(row,columns()[0][1])) }}</span>
+                  <div><h2>{{ value(row,columns()[0][1]) }}</h2><p>{{ page() === 'Applications' ? value(row,'job') : page() }}</p></div>
+                </div>
+                <dl>@for (column of columns().slice(1); track column[1]) { <div><dt>{{ column[0] }}</dt><dd>{{ value(row,column[1]) }}</dd></div> }</dl>
+                @if (page() === 'Applications' && candidate(row); as student) {
+                  <div class="detail-section"><h3>Candidate profile</h3><dl>
+                    <div><dt>Department</dt><dd>{{ value(student,'department') }}</dd></div><div><dt>CGPA</dt><dd>{{ student['cgpa'] }}</dd></div><div><dt>Graduation year</dt><dd>{{ student['graduation_year'] }}</dd></div><div><dt>Skills</dt><dd>{{ student['skills'] || '—' }}</dd></div>
+                  </dl>@if (student['resume_path']) { <button type="button" class="button" (click)="openResume(student)">Open resume</button> }</div>
+                }
+                @if (page() === 'Jobs') {
+                  <div class="detail-section"><h3>Job description</h3><p>{{ row['description'] }}</p></div>
+                  <div class="detail-section"><h3>Eligibility</h3><dl>@for (rule of jobEligibility(row); track rule[0]) { <div><dt>{{ rule[0] }}</dt><dd>{{ rule[1] }}</dd></div> }</dl></div>
+                }
+                @if (page() === 'Students') { <div class="detail-section"><h3>Academic and contact details</h3><dl><div><dt>Email</dt><dd>{{ row['email'] }}</dd></div><div><dt>Active backlogs</dt><dd>{{ row['backlogs'] }}</dd></div><div><dt>Skills</dt><dd>{{ row['skills'] }}</dd></div></dl></div> }
+                @if (page() === 'Offers' && row['notes']) { <div class="detail-section"><h3>Offer notes</h3><p>{{ row['notes'] }}</p></div> }
+                @if (actions().length) {
+                  <div class="actions">@for (action of actions(); track action[0]; let first=$first) {
+                    <button type="button" class="button" [class.primary]="first && !['Rejected','Declined'].includes(action[0])" [class.danger]="['Rejected','Declined'].includes(action[0])" [disabled]="busy()" (click)="perform(action[0],row)">{{ action[1] }}</button>
+                  }</div>
+                }
+              </section>
+            } @else if (page() === 'Applications') { <section class="panel empty">Candidate details appear here when an application is available.</section> }
+          </div>
+        }
+      </main>
+    </div>
+  </div>
+  <dialog #editor class="dialog" aria-labelledby="editor-title" (close)="dialogOpen.set(false); error.set('')">
+    <div class="panel form-panel"><h2 id="editor-title">{{ dialogTitle() }}</h2>
+      @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+      <form (submit)="submit($event)">
+        <ng-container [ngTemplateOutlet]="fieldGrid" [ngTemplateOutletContext]="{fields:dialogFields(), row:dialogRow()}"></ng-container>
+        <div class="form-actions"><button type="submit" class="button primary" [disabled]="busy()">Save</button><button type="button" class="button" (click)="editor.close()">Cancel</button></div>
+      </form>
+    </div>
+  </dialog>
+} @else {
+  <main class="login" id="main">
+    <div class="panel">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Avreniq</div>
+      <h1>{{ authMode() === 'signup' ? 'Create account' : authMode() === 'forgot' ? 'Recover password' : authMode() === 'recovery' ? 'Choose a new password' : authMode() === 'request' ? 'Request access' : 'Sign in' }}</h1><p>Where potential meets opportunity.</p>
+      @if (loginError()) { <p class="message error" role="alert">{{ loginError() }}</p> }
+      @if (authNotice()) { <p class="message" role="status">{{ authNotice() }}</p> }
+      @if (authMode() === 'request') {
+        @if (registration(); as request) {
+          <p class="message" role="status">Request status: {{ request['status'] }}</p>
+        }
+        @if (!registration() || registration()?.['status'] === 'declined') {
+          <form (submit)="requestAccess($event)">
+            <label class="field">Full name<input name="name" autocomplete="name" required maxlength="160"></label>
+            <label class="field">Role<select name="role" required><option value="student">Student</option><option value="recruiter">Recruiter</option></select></label>
+            <label class="field">College name<input name="organization" required maxlength="160"></label>
+            <label class="field">Enrollment reference or employer affiliation<input name="affiliation" required maxlength="250"></label>
+            <p>Access requires independent verification and approval.</p>
+            <button class="button primary" type="submit" [disabled]="busy()">Submit request</button>
+          </form>
+        }
+        <div class="form-actions"><button class="button" type="button" [disabled]="busy()" (click)="checkRegistration()">Check request status</button><button class="button" type="button" (click)="logout()">Sign out</button></div>
+      } @else {
+        <form (submit)="submitAuth($event)">
+          @if (authMode() !== 'recovery') {
+            <label class="field">Email<input name="email" type="email" autocomplete="username" required maxlength="250"></label>
+          }
+          @if (authMode() !== 'forgot') {
+            <label class="field">Password<input name="password" type="password" [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'" required></label>
+          }
+          @if (authMode() === 'signup' || authMode() === 'recovery') {
+            <label class="field">Confirm password<input name="confirm_password" type="password" autocomplete="new-password" required></label>
+            <p>At least 8 characters, including uppercase, lowercase, a number and a symbol.</p>
+          }
+          <button type="submit" class="button primary" [disabled]="busy() || misconfigured">{{ busy() ? 'Connecting…' : authMode() === 'signup' ? 'Create account' : authMode() === 'forgot' ? 'Send recovery link' : authMode() === 'recovery' ? 'Update password' : 'Sign in' }}</button>
+        </form>
+        @if (authMode() === 'login' && connected) {
+          <div class="form-actions"><button class="button" type="button" (click)="setAuthMode('signup')">Create account</button><button class="button" type="button" (click)="setAuthMode('forgot')">Forgot password?</button></div>
+          <div class="detail-section"><h3>Explore demo</h3><p>Try synthetic data without accessing real college records.</p><div class="form-actions">@for (option of roles; track option[0]) { <button type="button" class="button" [disabled]="busy()" (click)="enterDemo(option[0])">{{ option[1] }}</button> }</div></div>
+        } @else if (authMode() !== 'recovery') {
+          <button class="button" type="button" (click)="setAuthMode('login')">Back to sign in</button>
+        }
+      }
+    </div>
+  </main>
+}
+<ng-template #fieldGrid let-fields="fields" let-row="row">
+  <div class="form-grid">
+    @for (field of fields; track field[0]) {
+      <label class="field" [class.full]="field[2] === 'textarea'">
+        {{ field[1] }}
+        @if (field[2] === 'textarea') {
+          <textarea [name]="field[0]" [value]="fieldInput(field,row)" [required]="field[0] !== 'notes'" maxlength="4000"></textarea>
+        } @else if (['departments','companies','jobStates','modes','preferences'].includes(field[2])) {
+          <select [name]="field[0]" [required]="!field[1].includes('(optional)')">
+            @if (['departments','companies'].includes(field[2])) { <option value="">Select an option</option> }
+            @for (item of options(field[2]); track item.id) { <option [value]="item.id" [selected]="item.id === fieldInput(field,row)">{{ item['name'] }}</option> }
+          </select>
+        } @else {
+          <input [name]="field[0]" [type]="field[2] || 'text'" [attr.min]="field[3] ?? null" [attr.max]="field[4] ?? null" [attr.step]="field[0].includes('cgpa') ? '.01' : null"
+            [value]="fieldInput(field,row)" [required]="!field[1].includes('(optional)') && !['skills','website'].includes(field[0])" maxlength="250">
+        }
+      </label>
+    }
+  </div>
+</ng-template>
+
